@@ -1,0 +1,32 @@
+# 1. Secrets (CRITICAL — never commit real keys/passwords)
+.env
+.env.*
+!.env.example
+
+# 2. Python / Backend
+**/__pycache__/
+**/*.py[cod]
+.venv/
+venv/
+bct_venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+backend/backend/data/
+
+# 3. Node / Frontend / Hardhat Contracts
+**/node_modules/
+frontend/frontend/.next/
+frontend/frontend/out/
+contracts/contracts/cache/
+contracts/contracts/artifacts/
+
+# 4. Future Terraform & OS/Logs
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+*.log
+.DS_Store
+Thumbs.db

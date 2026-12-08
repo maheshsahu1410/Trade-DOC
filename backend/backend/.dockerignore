@@ -1,0 +1,29 @@
+# 1. Secrets (never bake into image; pass at runtime via --env-file or docker-compose)
+.env
+.env.*
+!.env.example
+
+# 2. Local Python virtual environments
+.venv
+venv
+bct_venv
+
+# 3. Python caches & temp files
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+*.log
+.DS_Store
+
+# 4. Runtime data, tests, docs, and Docker/Git files
+data
+tests
+docs
+test_invoice_sample.png
+*.md
+.git
+.gitignore
+Dockerfile*
+.dockerignore
