@@ -9,7 +9,7 @@ pipeline{
         DOCKERHUB_CREDS = credentials('dockerhub-creds')
         BACKEND_IMAGE = "${DOCKERHUB_CREDS_USR}/bct_project-backend"
         FRONTEND_IMAGE = "${DOCKERHUB_CREDS_USR}/bct_project-frontend"
-        IMAGE_TAG = "${env.BRANCH_NAME ?: 'local'}-${env.BUILD_NUMBER}"
+        IMAGE_TAG = "${(env.BRANCH_NAME ?: 'local').replaceAll('/','-')}-${env.BUILD_NUMBER}"
     }
 
     stages{
@@ -28,8 +28,7 @@ pipeline{
             parallel{
                 stage('Backend Unit Tests'){
                     steps{
-                        sh 'docker run --rm --volumes-from jenkins-local -w "${WORKSPACE}/backend/backend" ${BACKEND_IMAGE}:${IMAGE_TAG} sh -c "pip install -q pytest && PYTHONPATH=. pytest --ignore=tests/test_end_to_end_bilateral.py --junitxml=test-results.xml"'
-                        junit 'backend/backend/test-results.xml'
+                        sh 'docker run --rm -v "${WORKSPACE}/backend/backend:/work" -w /work ${BACKEND_IMAGE}:${IMAGE_TAG} sh -c "pip install -q pytest && PYTHONPATH=. pytest --ignore=tests/test_end_to_end_bilateral.py --junitxml=test-results.xml"'
                     }
                 }
                 stage('Frontend Lint'){
