@@ -22,7 +22,7 @@ A complete, end-to-end record of everything I built, debugged, and ran from the 
 - [x] **Full-Stack Compose Test** — Ran `docker compose up -d --build`: `trade-doc-mongo` (`Healthy`, 8.7s), `trade-doc-backend` (`Healthy`, 23.3s), and `trade-doc-frontend` (`Started`, 23.1s) all up on `bct_project_trade-doc-ntw` with both named volumes created
 - [x] **Git & GitHub Setup (`maheshsahu1410/Trade-DOC`)** — Initialized Git (`main` + `dev`), configured `.gitignore` & PAT auth in WSL, pushed both branches, and enabled `main` branch protection (PR required)
 - [x] **CI/CD — Jenkins (`Jenkinsfile`)** — Multi-branch `TradeDoc-CI` pipeline passed on `feature/ci-pipeline` (`Checkout`, `Build Docker Images`, parallel `pytest` 44 passed / 4 skipped + `next lint` 0 errors, `when` branch gate skipped `Push` cleanly, `post` `docker logout`)
-- [ ] **Jenkins Stage 4 Test (`dev` / `main`)** — Merge `feature/ci-pipeline` $\rightarrow$ `dev` to trigger and verify live `docker push` to Docker Hub (`mahesh1410/bct_project-*`)
+- [x] **Jenkins Stage 4 Test (`dev`)** — Merged `feature/ci-pipeline` $\rightarrow$ `dev`; all 4 stages passed (`44 passed, 4 skipped` + `0 ESLint errors`) and pushed `mahesh1410/bct_project-backend:dev-1` & `mahesh1410/bct_project-frontend:dev-1` live to Docker Hub (`Finished: SUCCESS`)
 - [ ] **CI/CD — GitHub Actions (`.github/workflows/ci.yml`)** — Automated cloud CI checks on PRs/pushes to `dev` & `main`
 - [ ] **Cloud Infrastructure (`Terraform` + `Ansible` on AWS)** — Provision VPC, Security Group, EC2 (host Docker Compose), and S3 bucket (for uploaded PDFs)
 - [ ] **Monitoring (`Prometheus` + `Grafana`)** — Metrics & dashboards for FastAPI and containers
@@ -345,9 +345,9 @@ docker run -d -p 8000:8000 --env-file .env --name trade-doc-backend my-backend_b
 >
 > 1️⃣ **Checkout & Build:** Tags images dynamically with sanitized branch + build numbers (`replaceAll('/', '-')` so feature branches like `feature/ci-pipeline` never fail Docker's `invalid reference format` check!).
 > 2️⃣ **Parallel Quality Gate:** Runs backend `pytest` (**44 unit tests passed**) and frontend `next lint` (**0 ESLint errors**) *simultaneously* inside ephemeral containers (`docker run --rm`).
-> 3️⃣ **Branch-Protected Push (`when`):** Feature branches build & test only—Docker Hub pushes (`--password-stdin` + masked Jenkins `credentials()`) are gated to `dev` and `main`, with `post { always { docker logout } }`.
+> 3️⃣ **Branch-Protected Push (`when`):** Feature branches build & test only—after merging to `dev`, Stage 4 automatically logged in securely (`--password-stdin` + masked Jenkins `credentials()`) and pushed `bct_project-backend:dev-1` & `bct_project-frontend:dev-1` to Docker Hub, with `post { always { docker logout } }`.
 >
-> Next up: merging `feature/ci-pipeline` → `dev` to verify live Docker Hub pushes, adding **GitHub Actions**, and provisioning AWS (`VPC`, `EC2`, `S3`) with **Terraform**.
+> Next up: adding **GitHub Actions** PR checks and provisioning AWS (`VPC`, `EC2`, `S3`) with **Terraform**.
 >
 > #DevOps #Jenkins #CICD #Docker #Git #LearningInPublic #CloudEngineering #Fresher
 
@@ -357,12 +357,12 @@ docker run -d -p 8000:8000 --env-file .env --name trade-doc-backend my-backend_b
 
 ### Resume Bullets (Honest & Current)
 - Containerized and orchestrated a multi-service **TradeDoc AI** platform (**Next.js 15** with `node:20-alpine`, **FastAPI** with `python:3.12-slim`, and **MongoDB 7**) from scratch using `Dockerfile`s and `docker-compose.yml` with custom bridge networking, persistent named volumes, `healthcheck`s, and `depends_on` (`service_healthy`) startup ordering.
-- Built a multibranch Declarative **Jenkins** CI pipeline (`Jenkinsfile`) featuring `pollSCM` triggers, encrypted Docker Hub `credentials()` binding, parallel containerized quality gates (**44 `pytest` unit tests** + **ESLint**), branch-gated `when` conditions (`dev`/`main`), and `post` credential cleanup.
+- Built and verified a multibranch Declarative **Jenkins** CI pipeline (`Jenkinsfile`) featuring `pollSCM` triggers, encrypted Docker Hub `credentials()` binding, parallel containerized quality gates (**44 `pytest` unit tests** + **ESLint**), branch-gated `when` conditions (`dev`/`main`), automated Docker Hub image pushes (`dev-1`), and `post` credential cleanup.
 - Implemented Docker layer caching (3.9s–4.0s cached rebuilds), deterministic builds (`npm ci`), `.dockerignore` secret/context filtering, build-time `ARG`/`ENV` injection, and runtime `--env-file` / `environment` overrides without baking credentials into images.
 - Debugged real-world container & CI issues via `docker logs`, `docker compose config`, and Jenkins console logs—resolving OS lockfile drift (`npm install --package-lock-only`), DNS `NXDOMAIN` failures, Docker tag `/` sanitization, and workspace mount paths.
 
 ### Unlock Next (Planned CI/CD & Cloud)
-- Verified automated Docker Hub pushes on `dev`/`main` merges and added **GitHub Actions** PR checks.
+- Added **GitHub Actions** (`.github/workflows/ci.yml`) automated PR checks with MongoDB service containers.
 - Provisioned AWS infrastructure (**VPC**, **EC2**, **S3**) using **Terraform** to host the containerized **TradeDoc AI** stack and offload uploaded documents to S3.
 
 ### Quick Interview Q&A Cheat Sheet
