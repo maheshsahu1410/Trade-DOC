@@ -13,6 +13,9 @@ jobs:
       - name: checkout code
         uses: actions/checkout@v4
 
+      - name: Create .env from .env.example for CI
+        run: cp backend/backend/.env.example backend/backend/.env
+
       - name: validate docker-compose.yml
         run: docker compose config -q
 
@@ -84,5 +87,7 @@ jobs:
     steps:
       - name: checkout code
         uses: actions/checkout@v4
+      - name: Create .env from .env.example for CI
+        run: cp backend/backend/.env.example backend/backend/.env
       - name: Build backend & frontend Docker images
         run: docker compose build
