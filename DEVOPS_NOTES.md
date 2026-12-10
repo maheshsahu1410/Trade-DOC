@@ -20,8 +20,14 @@ A complete, end-to-end record of everything I built, debugged, and ran from the 
 - [ ] **Backend Hardening (Optional)** — Add non-root user & `HEALTHCHECK` to `backend/backend/Dockerfile`
 - [x] **Root `docker-compose.yml`** — Orchestrated `mongodb` (`mongo:7`), `backend` (FastAPI), and `frontend` (Next.js) on bridge network `trade-doc-ntw` with persistent volumes (`tradedoc_mongo_data`, `tradedoc-backend_data`), `healthcheck`s, and `depends_on` (`condition: service_healthy`)
 - [x] **Full-Stack Compose Test** — Ran `docker compose up -d --build`: `trade-doc-mongo` (`Healthy`, 8.7s), `trade-doc-backend` (`Healthy`, 23.3s), and `trade-doc-frontend` (`Started`, 23.1s) all up on `bct_project_trade-doc-ntw` with both named volumes created
-- [ ] **CI/CD (`Jenkinsfile` / GitHub Actions)** — Automated lint, test, and Docker build/push pipeline on push
-- [ ] **Cloud Infrastructure (`Terraform` on AWS)** — Provision VPC, Security Group, EC2 (to host Docker Compose), and S3 bucket (for uploaded PDFs)
+- [x] **Git & GitHub Setup (`maheshsahu1410/Trade-DOC`)** — Initialized Git (`main` + `dev`), configured `.gitignore` & PAT auth in WSL, pushed both branches, and enabled `main` branch protection (PR required)
+- [x] **CI/CD — Jenkins (`Jenkinsfile`)** — Multi-branch `TradeDoc-CI` pipeline passed on `feature/ci-pipeline` (`Checkout`, `Build Docker Images`, parallel `pytest` 44 passed / 4 skipped + `next lint` 0 errors, `when` branch gate skipped `Push` cleanly, `post` `docker logout`)
+- [x] **Jenkins Stage 4 Test (`dev`)** — Merged `feature/ci-pipeline` $\rightarrow$ `dev`; all 4 stages passed (`44 passed, 4 skipped` + `0 ESLint errors`) and pushed `mahesh1410/bct_project-backend:dev-1` & `mahesh1410/bct_project-frontend:dev-1` live to Docker Hub (`Finished: SUCCESS`)
+- [x] **CI/CD — GitHub Actions (`.github/workflows/ci.yml`)** — All 4 jobs (`validate-compose`, `backend-tests` with live `mongo:7` service, `frontend-lint` + `next build`, and `docker-build`) passed **`4/4`** on PRs and pushed **`mahesh1410/bct_project-backend:dev`** & **`bct_project-frontend:dev`** to Docker Hub via `docker/login-action@v3` + `COMPOSE_PROJECT_NAME=bct_project`
+- [x] **Reverse Proxy (`Nginx` — `nginx/default.conf` + `docker-compose.yml`)** — Configured `nginx:alpine` on port `80:80` (`:ro` mount), `client_max_body_size 50M;`, routing `/` $\rightarrow$ `frontend:3000` and `/api/` + `/health` $\rightarrow$ `backend:8000` with `NEXT_PUBLIC_API_URL=""` *(live `/health` + login check & PR merge to `dev` next)*
+- [ ] **Cloud Infrastructure (`Terraform` + `Ansible` on AWS)** — Provision VPC, Security Group, EC2 (host Docker Compose + Nginx), and S3 bucket (for uploaded PDFs)
+- [ ] **Monitoring (`Prometheus` + `Grafana`)** — Metrics & dashboards for FastAPI and containers
+- [ ] **Kubernetes + GitOps (`k8s/` + `ArgoCD`)** — Kubernetes manifests (`Deployment`, `Service`, `ConfigMap`, `Secret`) with ArgoCD auto-syncing `dev` & `prod`
 
 ---
 
@@ -76,6 +82,55 @@ A complete, end-to-end record of everything I built, debugged, and ran from the 
 4. **Local Docker DB vs. Cloud MongoDB Atlas Toggle:**
    - Kept `backend/backend/.env` pointing to Atlas for shared cloud data, while `docker-compose.yml` supports toggling `environment: MONGODB_URI: mongodb://mongodb:27017` (currently commented out to use Atlas from `.env`, or uncomment to use the isolated local `mongo:7` container).
    - Verified `app/core/mongo.py` safely handles single-node Docker MongoDB (without replica-set transactions) as well as Atlas replica sets.
+
+### Phase E: Git & GitHub Workflow (`main` + `dev`)
+1. **Initialized Local Repo & `.gitignore`:** Ran `git init -b main` (setting `main` as default branch), committed the Dockerized project (`git add .` $\rightarrow$ `git commit -m "chore: initial project with Dockerfiles and docker-compose setup"`), and created a `dev` branch (`git checkout -b dev`).
+2. **Issue #6 Fixed (GitHub Password Auth Removed):** `git push -u origin main` failed with `Password authentication is not supported for Git operations`. **Fix:** Generated a GitHub Personal Access Token (`repo` scope), enabled `git config --global credential.helper store` in WSL, and pushed both `main` and `dev` to `https://github.com/maheshsahu1410/Trade-DOC.git`.
+3. **Branch Protection on `main`:** Configured GitHub **Settings $\rightarrow$ Branches** rule for `main` requiring a Pull Request before merging so all new DevOps work happens safely on `dev` / feature branches.
+
+### Phase F: Jenkins CI/CD & Declarative `Jenkinsfile` (Passing on `feature/ci-pipeline`)
+1. **Created Feature Branch (`feature/ci-pipeline`):** Branched locally off `dev` (`git checkout -b feature/ci-pipeline`) and pushed to GitHub.
+2. **Configured Jenkins & Multibranch Pipeline (`TradeDoc-CI`):**
+   - Practiced containerized Jenkins (`jenkins/jenkins:lts` with `jenkins_home` + `/var/run/docker.sock`) and ran the live Multibranch Pipeline on native WSL Jenkins (`/var/lib/jenkins`) scanning `main`, `dev`, and `feature/ci-pipeline`.
+   - Configured Docker Hub credentials (`dockerhub-creds`) in Jenkins Credentials Vault (`_USR` + masked `_PSW`).
+3. **Audited Repo Tests & Built 4-Stage `Jenkinsfile`:**
+   - **Stage 1 (`Checkout`)** $\rightarrow$ `checkout scm`
+   - **Stage 2 (`Build Docker Images`)** $\rightarrow$ Builds `mahesh1410/bct_project-backend:${IMAGE_TAG}` and `mahesh1410/bct_project-frontend:${IMAGE_TAG}`
+   - **Stage 3 (`Run Tests` in `parallel`)** $\rightarrow$ Runs `Backend Unit Tests` (`44 passed, 4 skipped` in 4.10s + `test-results.xml`) simultaneously with `Frontend Lint` (`next lint` — `No ESLint warnings or errors`)
+   - **Stage 4 (`Push to Docker Hub`)** $\rightarrow$ Guarded by `when { anyOf { branch 'main'; branch 'dev' } }` with `docker login --password-stdin`
+   - **Post Actions** $\rightarrow$ `always { sh 'docker logout || true' }` + status echo
+4. **Issue #7 Fixed (Invalid Docker Tag from Git Branch `/`):**
+   - First build failed on `mahesh1410/bct_project-backend:feature/ci-pipeline-1` (`invalid reference format`) because Docker tags cannot contain `/`.
+   - **Fix:** Sanitized `BRANCH_NAME` in Groovy: `IMAGE_TAG = "${(env.BRANCH_NAME ?: 'local').replaceAll('/','-')}-${env.BUILD_NUMBER}"` $\rightarrow$ `feature-ci-pipeline-2`.
+5. **Issue #8 Fixed (Workspace Path in Native vs. Containerized Jenkins):**
+   - Console logs showed `/var/lib/jenkins/workspace/...` (native WSL Jenkins) rather than `/var/jenkins_home/...` (Docker container). Switched backend test mount to `-v "${WORKSPACE}/backend/backend:/work" -w /work`.
+6. **Verified Green Pipeline Run (`Finished: SUCCESS`):**
+   - `feature/ci-pipeline` passed Stages 1–3, skipped Stage 4 (`when` conditional), and ran `docker logout` in `post`.
+
+### Phase G: Cloud CI with GitHub Actions (`.github/workflows/ci.yml`)
+1. **Created Branch & Workflow (`feature/github-actions`):** Built a 4-job YAML workflow triggered on `push` and `pull_request` to `dev` and `main`:
+   - **`validate-compose`:** Validates `docker-compose.yml` (`docker compose config -q`).
+   - **`backend-tests`:** Spins up an isolated **`mongo:7` service container** (with `mongosh` healthcheck), installs Python deps + `pytest` + `python-dotenv` with `pip` caching, and runs **all 10 test files** (including live MongoDB integration test `test_end_to_end_bilateral.py`).
+   - **`frontend-lint`:** Sets up Node 20 with `npm` caching and runs `npm ci`, `npm run lint`, and `npm run build`.
+   - **`docker-build`:** Uses `needs: [validate-compose, backend-tests, frontend-lint]` to wait for all 3 parallel jobs, then builds both Docker images (`docker compose build`).
+2. **Issue #9 Fixed (Missing `.env` on GitHub Cloud Runner):**
+   - First run failed on `docker compose config -q` (`backend/backend/.env not found`) because `.env` is safely gitignored.
+   - **Fix:** Added `cp backend/backend/.env.example backend/backend/.env` before `docker compose` commands in `validate-compose` and `docker-build` (also verifies `.env.example` stays valid!).
+3. **Verified Green PR Check (`4/4` Passed in `3m 26s`):** All 4 jobs passed on Pull Request #1 (`feature/github-actions` $\rightarrow$ `dev`) and merged into `dev`.
+4. **Added Cloud Docker Hub Push (`docker/login-action@v3`):** Configured `DOCKERHUB_USERNAME` & `DOCKERHUB_TOKEN` repository secrets, pinned `COMPOSE_PROJECT_NAME: bct_project` for consistent image names, gated `docker tag` + `docker push` behind `if: github.event_name == 'push' && (dev || main)`, and verified live `:dev` images pushed to Docker Hub (`mahesh1410/bct_project-backend:dev` & `bct_project-frontend:dev`).
+
+### Phase H: Nginx Reverse Proxy (`nginx/default.conf` on `feature/nginx-proxy`)
+1. **Created `nginx/default.conf`:**
+   - Set `listen 80;` and `client_max_body_size 50M;` (matching backend `MAX_UPLOAD_MB=50` so Nginx doesn't reject PDF uploads above its 1 MB default).
+   - Routed `/api/` and `/health` $\rightarrow$ `http://backend:8000`, and `/` $\rightarrow$ `http://frontend:3000` with `Host`, `X-Real-IP`, `X-Forwarded-For`, and `X-Forwarded-Proto` proxy headers.
+2. **Wired Nginx Into `docker-compose.yml` & Frontend:**
+   - Set `NEXT_PUBLIC_API_URL: ""` in `docker-compose.yml` (and `ARG NEXT_PUBLIC_API_URL=""` in `frontend/frontend/Dockerfile`). Because `src/lib/api.js` uses `??`, empty string keeps relative `/api/v1/...` paths—working identically on `http://localhost` and future cloud IPs.
+   - Added `nginx` service (`nginx:alpine`, `80:80`, read-only bind mount `./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro`, `depends_on` `backend` healthy + `frontend` started).
+3. **Issues Fixed During Setup:**
+   - **Issue #10 (Nginx directive syntax):** Fixed `client_max_body_size = 50M;` $\rightarrow$ `client_max_body_size 50M;` (Nginx configs do not use `=`).
+   - **Issue #11 (Image/path typo):** Fixed `ngnix:apline` & `./ngnix/...` in `docker-compose.yml` $\rightarrow$ `nginx:alpine` & `./nginx/...`.
+   - **Issue #12 (`Dockerfile` `ARG` space syntax):** `RUN npm run build` failed with exit code 1 due to `ARG NEXT_PUBLIC_API_URL= ""` (space after `=`). Fixed to `ARG NEXT_PUBLIC_API_URL=""`.
+   - **Issue #13 (WSL Reboot `docker.sock` reset on native Jenkins):** Background `pollSCM` failed on `/var/run/docker.sock` permission denied after reboot; documented `sudo usermod -aG docker jenkins && sudo chmod 666 /var/run/docker.sock` (or `sudo systemctl stop jenkins` while working locally).
 
 ---
 
@@ -133,6 +188,40 @@ docker compose down                                    # Stop & remove container
 docker compose down -v                                 # Stop & DELETE volumes (wipes DB & uploads!)
 ```
 
+### Git & GitHub Workflow Commands
+```bash
+git init -b main                                       # Initialize repo with 'main' branch
+git add .                                              # Stage all non-ignored files
+git commit -m "chore: initial project..."              # Commit snapshot locally (.git/)
+git checkout -b dev                                    # Create & switch to 'dev' branch
+git remote add origin https://github.com/maheshsahu1410/Trade-DOC.git
+git config --global credential.helper store            # Save PAT in WSL credential store
+git push -u origin main                                # Push & track 'main' on GitHub
+git push -u origin dev                                 # Push & track 'dev' on GitHub
+```
+
+### Local Jenkins Container Setup Commands (WSL)
+```bash
+# Start Jenkins with persistent volume + Docker socket access
+docker run -d --name jenkins-local -p 8080:8080 -p 50000:50000 -v jenkins_home:/var/jenkins_home -v /var/run/docker.sock:/var/run/docker.sock jenkins/jenkins:lts
+
+# Install Docker CLI inside Jenkins & grant socket permissions
+docker exec -u root jenkins-local bash -c "apt-get update && apt-get install -y docker.io && chmod 666 /var/run/docker.sock"
+
+# Verify Jenkins user can control host Docker via docker.sock
+docker exec jenkins-local docker ps
+
+# Get initial unlock password for http://localhost:8080
+docker exec jenkins-local cat /var/jenkins_home/secrets/initialAdminPassword
+```
+
+### Feature Branching & CI Test Commands
+```bash
+git checkout -b feature/ci-pipeline    # Create local feature branch off current branch (dev)
+git branch -a                          # Check local vs remote (origin/*) branches
+git push -u origin feature/ci-pipeline # Publish feature branch to GitHub
+```
+
 ### Everyday Container Management Commands
 ```powershell
 docker ps                  # List running containers
@@ -179,6 +268,25 @@ docker images              # List local Docker images
 - **Why does Compose `frontend` use `http://localhost:8000` while `backend` uses `mongodb://mongodb:27017`?** Browser JS runs on the host machine (`localhost:8000`), whereas `backend` $\rightarrow$ `mongodb` runs container-to-container over the `trade-doc-ntw` Docker bridge network.
 - **How does `docker-compose.yml` relate to `docker run`?** Every Compose key (`build.args`, `ports`, `volumes`, `networks`, `env_file`, `restart`) maps 1-to-1 to manual `docker build` / `docker run` flags, plus `healthcheck` + `depends_on` for ordered startup.
 - **What does `docker compose exec backend python -m app.scripts.seed` do?** Runs `seed.py` inside the *already-running* `backend` container to populate `admin@example.com` when switching to an empty local `mongo:7` container (only needed once per fresh volume).
+- **Where do `git commit` snapshots go before creating a GitHub repo?** Git is local-first—commits are stored inside `.git/` on your PC; GitHub login/PAT is only needed when running `git push`.
+- **What does `git push -u origin main` + `git checkout -b dev` do?** `-u` links your local branch to GitHub so future `git push`/`git pull` need no arguments; `checkout -b dev` creates and switches to `dev` so `main` stays protected and stable.
+- **Why did `git push` reject my GitHub password?** GitHub requires a **Personal Access Token (PAT)** instead of account passwords for CLI operations.
+- **How does `-v LEFT:RIGHT` work (Named Volume vs. Bind Mount)?** Left = host/Docker, Right = inside container. No `/` on the left (`jenkins_home:/var/jenkins_home`) creates a Docker **named volume**; a path with `/` (`/var/run/docker.sock:/var/run/docker.sock`) is a **bind mount** to a real host path.
+- **Why run `docker exec -u root ... apt-get install docker.io && chmod 666 /var/run/docker.sock`?** `jenkins/jenkins:lts` has no `docker` CLI, and `/var/run/docker.sock` is owned by `root`—without `-u root` and `chmod 666` (or `docker` group), pipelines hit `docker: not found` or `Permission denied`.
+- **Is `${DOCKERHUB_CREDS_USR}/bct_project-backend` a container name or image name?** It is a **Docker Hub image name** (`<username>/<repo>:<tag>`), required whenever pushing to Docker Hub (`docker push`).
+- **Why single quotes `'...'` in Jenkins `sh '...'`?** Single quotes pass `${VAR}` straight to Linux/bash instead of Groovy interpolation, keeping `credentials()` secrets masked (`****`) in console logs.
+- **Enterprise workflow & tools order (including ArgoCD):** `Docker & Compose` $\rightarrow$ `Git branches (feature/* -> dev -> main) + CI (Jenkins / GitHub Actions)` $\rightarrow$ `Terraform + Ansible (AWS)` $\rightarrow$ `Prometheus + Grafana` $\rightarrow$ `Kubernetes` $\rightarrow$ `ArgoCD (GitOps pull-based CD watching k8s/ in Git)`.
+- **Do I need an EC2 public IP for Jenkins?** Only if using a **GitHub Webhook** (`githubPush()`), because GitHub needs a public URL to push events to. Locally, `pollSCM('H/5 * * * *')` works for \$0 without a public IP (or `ngrok` can tunnel locally).
+- **Does `git checkout -b feature/ci-pipeline` push to GitHub?** No—it creates the branch **locally on your PC** from your current branch (`dev`). GitHub only sees it after `git push -u origin feature/ci-pipeline`.
+- **In enterprise DevOps, who writes the tests in the CI pipeline?** Developers/QA write unit & integration tests; DevOps discovers existing test/lint scripts (`package.json`, `tests/`, `requirements.txt`), wires them into CI gates, provides DB/test containers, and publishes reports (`junit`).
+- **Why `-p 50000:50000` when running `jenkins-local`?** `8080` serves the Jenkins web UI; `50000` is the agent communication port if external Jenkins worker nodes connect later.
+- **How does `credentials('dockerhub-creds')` create `DOCKERHUB_CREDS_USR`?** Jenkins automatically creates `<NAME>_USR` and `<NAME>_PSW` from any `credentials('id')` binding and masks them in logs.
+- **Why `--volumes-from jenkins-local -w "${WORKSPACE}/backend/backend"` in `Backend Unit Tests`?** `jenkins-local` has no Python and the backend image skipped `tests/`. `--volumes-from` shares `/var/jenkins_home` with the temporary container (avoiding host-path mount issues with `docker.sock`), `PYTHONPATH=.` lets `pytest` import `app`, and `--junitxml` + `junit` builds the Jenkins Pass/Fail trend chart.
+- **Why is `Frontend Lint` just `docker run --rm ${FRONTEND_IMAGE}:${IMAGE_TAG} npm run lint`?** Because `frontend/frontend/Dockerfile` already installed ESLint (`npm ci`) and copied `src/` + `eslint.config.mjs` into the image. Passing `npm run lint` overrides `CMD ["npm","run","start"]` for a quick check.
+- **What does `-t mahesh1410/bct_project-backend:feature-ci-pipeline-2 ./backend/backend` mean?** `-t` assigns `<dockerhub-user>/<repo>:<tag>` (needed so `docker push` knows which Docker Hub account/repo to target), while `./backend/backend` is the build context folder.
+- **Why did `feature/ci-pipeline-1` fail in `docker build`?** Docker tags (after `:`) **cannot contain `/`**. Sanitizing with `.replaceAll('/','-')` converts `feature/ci-pipeline` $\rightarrow$ `feature-ci-pipeline-2`.
+- **Why `cp backend/backend/.env.example backend/backend/.env` in GitHub Actions?** `.env` is in `.gitignore`, so it doesn't exist on GitHub's fresh `ubuntu-latest` VM; copying `.env.example` lets `docker compose config -q` and `docker compose build` pass without exposing real secrets.
+- **How does `backend-tests` in `.github/workflows/ci.yml` run the MongoDB tests skipped in Jenkins?** GitHub Actions `services: mongodb: image: mongo:7` spins up a healthy temporary MongoDB 7 container on `localhost:27017` right next to the Ubuntu VM, letting `pytest -v` run full integration tests against `tradedoc_ci` without touching Atlas.
 
 ### 7. Small Critical Details to Always Remember (Interview & Real-World Gotchas)
 - **Why `python:3.12-slim` instead of `python:3.12-alpine`?** Python libraries with C/C++ extensions (`pymupdf`, `pillow`, `bcrypt`) break or compile slowly on Alpine's `musl` libc; Debian-based `-slim` installs pre-built wheels fast.
@@ -193,6 +301,14 @@ docker images              # List local Docker images
 - **Volume path format `<name>:<container_path>`:** Left is a Docker-managed volume name (`tradedoc_mongo_data`, `tradedoc-backend_data`); right is the exact path the app writes to (`/data/db` for `mongo:7`, `/app/data` from `config.py`). Keep DB and app upload volumes separate.
 - **Healthcheck without `curl`:** `python:3.12-slim` has no `curl`, so use `python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"`.
 - **YAML strictness:** Always use 2 spaces (never tabs), no spaces around `=` in `Dockerfile` `ARG`/`ENV`, and validate with `docker compose config` before building.
+- **Jenkinsfile naming & syntax:** Must be named `Jenkinsfile` (capital `J`, no `.txt`/`.groovy` extension); watch spelling (`pipeline`, not `pipline`).
+- **Multibranch vs. single Pipeline `BRANCH_NAME`:** `env.BRANCH_NAME` is auto-populated in a **Multibranch Pipeline**; using `${env.BRANCH_NAME ?: 'local'}` avoids `null-1` tags in single-branch jobs.
+- **Declarative `Jenkinsfile` gotchas:** `anyOf` requires a capital `O` (not `anyof`); `stage('4 Push')` must sit *outside* `parallel { ... }` braces so push waits for tests; and always use `--password-stdin` for `docker login` + `always { sh 'docker logout || true' }`.
+- **Native vs. Containerized Jenkins workspace (`docker.sock`):** Check `Running on Jenkins in ...` in console logs—`/var/lib/jenkins/workspace/...` (native WSL Jenkins) works with `-v "${WORKSPACE}/...:/work"`, whereas `/var/jenkins_home/...` (containerized Jenkins) needs `--volumes-from jenkins-local`.
+- **Why `Nginx` Reverse Proxy solves `NEXT_PUBLIC_API_URL` on EC2/Cloud:** In [src/lib/api.js](file:///c:/Users/mahes/Desktop/CODING%20PROJECT/BCT_PROJECT/frontend/frontend/src/lib/api.js#L9), `API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000"`. If built with `NEXT_PUBLIC_API_URL=http://localhost:8000`, browsers visiting a cloud EC2 IP (`http://<EC2-IP>:3000`) would wrongly call their own laptop instead of EC2. Putting **Nginx** on port `80` and building frontend with `NEXT_PUBLIC_API_URL=""` routes `/api/*` $\rightarrow$ `backend:8000` and `/` $\rightarrow$ `frontend:3000` on the same origin (zero CORS, works on any IP/domain).
+- **CI does NOT host your app:** GitHub Actions & Jenkins only inspect/test/build/push images on temporary runners; `docker compose` on your laptop or AWS EC2 (Terraform) actually runs the live website.
+- **Nginx gotchas (`nginx/default.conf`):** Default upload limit is **1 MB** (always raise `client_max_body_size 50M;` for PDF uploads), never put `=` in Nginx directives, end every directive with `;`, and mount config read-only (`:ro`).
+- **Why `NEXT_PUBLIC_API_URL=""` works with `??` in JS:** `"" ?? "http://127.0.0.1:8000"` stays `""` (unlike `||`), letting browser calls hit `/api/v1/...` on the same origin through Nginx with zero CORS issues.
 
 ---
 
@@ -206,7 +322,8 @@ I am containerizing **TradeDoc AI** from scratch to establish a reproducible, pr
 ### Architecture & Services
 - **Frontend (`Next.js 15`, Port `3000`)**: Containerized with `node:20-alpine`, build-layer caching (`package*.json` copied before source), deterministic installs via `npm ci`, `.dockerignore` context filtering, and build-time `ARG`/`ENV` injection for `NEXT_PUBLIC_API_URL`.
 - **Backend (`FastAPI`, Port `8000`)**: Containerized with `python:3.12-slim`, `poppler-utils` OS dependency, `requirements.txt` layer caching (`pip install --no-cache-dir`), `.dockerignore` secret exclusion, runtime `--env-file .env`, and exec-form `uvicorn` startup.
-- **Orchestration (`docker-compose.yml`)**: Multi-container stack (`mongodb` `mongo:7`, `backend` FastAPI, `frontend` Next.js) wired on a `trade-doc-ntw` bridge network with named volumes (`tradedoc_mongo_data`, `tradedoc-backend_data`), `healthcheck`s, and `depends_on` (`condition: service_healthy`). *(GitHub Actions CI planned next.)*
+- **Orchestration & Reverse Proxy (`docker-compose.yml` + `nginx/default.conf`)**: 4-container stack (`mongodb` `mongo:7`, `backend` FastAPI, `frontend` Next.js, and `nginx:alpine` on port `80`) wired on a `trade-doc-ntw` bridge network with named volumes (`tradedoc_mongo_data`, `tradedoc-backend_data`), `healthcheck`s, `depends_on` (`condition: service_healthy`), `50M` upload limits, and same-origin routing (`/` $\rightarrow$ Next.js, `/api/` & `/health` $\rightarrow$ FastAPI).
+- **CI/CD (`Jenkinsfile` & `.github/workflows/ci.yml`)**: Dual CI pipelines—a multibranch Declarative **Jenkins** pipeline (`pollSCM`, masked Docker Hub `credentials()`, parallel `pytest` + `next lint`, branch-protected `docker push` on `dev`/`main`) and a 4-job **GitHub Actions** workflow (`validate-compose`, `backend-tests` with a live `mongo:7` service container, `frontend-lint` + `next build`, and `docker-build`). *(Terraform AWS IaC next.)*
 
 ### Quick Start (Docker Compose — From Project Root)
 ```bash
@@ -251,17 +368,46 @@ docker run -d -p 8000:8000 --env-file .env --name trade-doc-backend my-backend_b
 >
 > #DevOps #Docker #CloudEngineering #NextJS #FastAPI #LearningInPublic #Fresher #CI_CD
 
+### LinkedIn Post Draft #2 (CI/CD + Jenkins Multibranch Pipeline)
+
+> ⚙️ **DevOps Prep Log #2: Building an Enterprise Multibranch CI Pipeline with Jenkins + Docker**
+>
+> After containerizing **TradeDoc AI** (`Next.js` + `FastAPI` + `MongoDB`) with `docker-compose.yml`, I set up a `main` / `dev` / `feature/*` Git branching workflow with branch protection and built a 4-stage Declarative **`Jenkinsfile`**:
+>
+> 1️⃣ **Checkout & Build:** Tags images dynamically with sanitized branch + build numbers (`replaceAll('/', '-')` so feature branches like `feature/ci-pipeline` never fail Docker's `invalid reference format` check!).
+> 2️⃣ **Parallel Quality Gate:** Runs backend `pytest` (**44 unit tests passed**) and frontend `next lint` (**0 ESLint errors**) *simultaneously* inside ephemeral containers (`docker run --rm`).
+> 3️⃣ **Branch-Protected Push (`when`):** Feature branches build & test only—after merging to `dev`, Stage 4 automatically logged in securely (`--password-stdin` + masked Jenkins `credentials()`) and pushed `bct_project-backend:dev-1` & `bct_project-frontend:dev-1` to Docker Hub, with `post { always { docker logout } }`.
+>
+> Next up: adding **GitHub Actions** PR checks and provisioning AWS (`VPC`, `EC2`, `S3`) with **Terraform**.
+>
+> #DevOps #Jenkins #CICD #Docker #Git #LearningInPublic #CloudEngineering #Fresher
+
+### LinkedIn Post Draft #3 (GitHub Actions + Live MongoDB Integration Tests)
+
+> ⚡ **DevOps Prep Log #3: Cloud CI with GitHub Actions + Ephemeral `mongo:7` Service Containers (`4/4` Green PR Checks!)**
+>
+> To complement my local **Jenkins** pipeline on **TradeDoc AI**, I built a 4-job **GitHub Actions** workflow (`.github/workflows/ci.yml`) triggered automatically on Pull Requests and pushes to `dev` & `main`:
+>
+> 1️⃣ **`validate-compose`:** Copies `.env.example` $\rightarrow$ `.env` on the ephemeral runner (keeping real secrets safely out of Git!) and validates `docker compose config`.
+> 2️⃣ **`backend-tests`:** Spins up a live **`mongo:7` service container** with a `mongosh` healthcheck right inside GitHub Actions so **all 10 `pytest` suites** (including end-to-end MongoDB API tests!) run in an isolated sandbox—zero impact on Atlas.
+> 3️⃣ **`frontend-lint`:** Runs `npm ci`, `next lint`, and `next build` with dependency caching (`setup-node`).
+> 4️⃣ **`docker-build`:** Uses `needs: [validate-compose, backend-tests, frontend-lint]` to build both Docker images only after all 3 parallel checks pass.
+>
+> Result: **`4/4` checks passing in ~3m 26s** on my PR into `dev`! Next up: adding an **Nginx** reverse proxy and deploying on AWS (`VPC`, `EC2`, `S3`) with **Terraform**.
+>
+> #DevOps #GitHubActions #CICD #Docker #MongoDB #CloudEngineering #LearningInPublic #Fresher
+
 ---
 
 ## 7. Resume Bullet Points & Interview Q&A (DevOps Fresher)
 
 ### Resume Bullets (Honest & Current)
-- Containerized and orchestrated a multi-service **TradeDoc AI** platform (**Next.js 15** with `node:20-alpine`, **FastAPI** with `python:3.12-slim`, and **MongoDB 7**) from scratch using `Dockerfile`s and `docker-compose.yml` with custom bridge networking, persistent named volumes, `healthcheck`s, and `depends_on` (`service_healthy`) startup ordering.
-- Implemented Docker layer caching (3.9s–4.0s cached rebuilds), deterministic installs (`npm ci`), `.dockerignore` secret/context filtering, build-time `ARG`/`ENV` injection, and runtime `--env-file` / `environment` overrides without baking credentials into images.
-- Debugged real-world container issues via `docker logs` and `docker compose config`—resolving OS lockfile drift (`npm install --package-lock-only`), external DNS `NXDOMAIN` failures, and YAML indentation errors.
+- Containerized and orchestrated a 4-service **TradeDoc AI** platform (**Next.js 15**, **FastAPI**, **MongoDB 7**, and **Nginx** reverse proxy) from scratch using `Dockerfile`s, `nginx/default.conf` (port `80` same-origin routing + `50M` upload support), and `docker-compose.yml` with custom bridge networking, persistent named volumes, `healthcheck`s, and `depends_on` (`service_healthy`) startup ordering.
+- Built and verified dual CI pipelines: a multibranch Declarative **Jenkins** pipeline (`Jenkinsfile` with `pollSCM`, encrypted `credentials()`, parallel tests, branch-gated Docker Hub pushes) and a 4-job **GitHub Actions** workflow (`.github/workflows/ci.yml` with a live `mongo:7` service container, dependency caching, `needs:` gates, and `4/4` passing PR checks).
+- Implemented Docker layer caching (3.9s–4.0s cached rebuilds), deterministic builds (`npm ci`), `.dockerignore` secret/context filtering, build-time `ARG`/`ENV` injection (`NEXT_PUBLIC_API_URL=""` behind Nginx), and runtime `--env-file` / `environment` overrides without baking credentials into images.
+- Debugged real-world container, proxy, and CI issues via `docker logs`, `docker compose config`, and CI logs—resolving OS lockfile drift (`npm install --package-lock-only`), DNS `NXDOMAIN` failures, Docker tag `/` sanitization, missing gitignored `.env` files in CI, and Nginx/Dockerfile syntax errors.
 
-### Unlock Next (Planned CI/CD & Cloud)
-- Automated Docker image builds, linting, and backend API verification on every push using **Jenkins** / **GitHub Actions**.
+### Unlock Next (Planned Cloud & GitOps)
 - Provisioned AWS infrastructure (**VPC**, **EC2**, **S3**) using **Terraform** to host the containerized **TradeDoc AI** stack and offload uploaded documents to S3.
 
 ### Quick Interview Q&A Cheat Sheet
@@ -273,3 +419,13 @@ docker run -d -p 8000:8000 --env-file .env --name trade-doc-backend my-backend_b
   *A: `ARG` only exists during `docker build` (`--build-arg`), while `ENV` persists into the running container (`docker run -e`). Next.js `NEXT_PUBLIC_*` vars need both before `npm run build` so they get bundled into client JS.*
 - **Q: Does `EXPOSE 3000` open a port on the host?**  
   *A: No, `EXPOSE` is metadata/documentation. `-p <host>:<container>` actually publishes the port to the host.*
+- **Q: Difference between GitHub Webhook (`githubPush`) and `pollSCM` in Jenkins?**  
+  *A: Webhook is push-based (GitHub notifies Jenkins immediately on commit/PR, requires a public URL like EC2); `pollSCM` is pull-based (Jenkins checks GitHub on a cron schedule like every 5 minutes, works behind local firewalls).*
+- **Q: How does Jenkins run `docker build` inside a Docker container?**  
+  *A: By mounting `/var/run/docker.sock` (**Docker-outside-of-Docker**) and installing the `docker` CLI inside Jenkins so Jenkins sends commands to the host's Docker daemon.*
+- **Q: How do `jobs` in GitHub Actions differ from `stages` in Jenkins?**  
+  *A: GitHub Actions `jobs:` run **in parallel** on separate fresh cloud VMs by default (use `needs:` to make one wait), while Jenkins `stages:` run **one after another** unless wrapped in `parallel {}`.*
+- **Q: How did you run MongoDB integration tests in GitHub Actions without risking your Atlas DB or leaking `.env`?**  
+  *A: Used `services: mongodb: image: mongo:7` with a `mongosh` healthcheck to spin up an isolated test DB on `localhost:27017`, and copied `.env.example` $\rightarrow$ `.env` during Compose checks.*
+- **Q: Why put Nginx in front of Next.js and FastAPI, and why set `NEXT_PUBLIC_API_URL=""`?**  
+  *A: Nginx acts as a single port-`80` entry point routing `/` to `frontend:3000` and `/api/` + `/health` to `backend:8000` (with `client_max_body_size 50M;` for PDFs). Setting `NEXT_PUBLIC_API_URL=""` makes browser requests use relative `/api/v1/...` paths on the same origin—eliminating CORS issues and working across `localhost` and cloud EC2 IPs without rebuilding.*
