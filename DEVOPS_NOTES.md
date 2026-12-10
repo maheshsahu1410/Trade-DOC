@@ -24,7 +24,7 @@ A complete, end-to-end record of everything I built, debugged, and ran from the 
 - [x] **CI/CD — Jenkins (`Jenkinsfile`)** — Multi-branch `TradeDoc-CI` pipeline passed on `feature/ci-pipeline` (`Checkout`, `Build Docker Images`, parallel `pytest` 44 passed / 4 skipped + `next lint` 0 errors, `when` branch gate skipped `Push` cleanly, `post` `docker logout`)
 - [x] **Jenkins Stage 4 Test (`dev`)** — Merged `feature/ci-pipeline` $\rightarrow$ `dev`; all 4 stages passed (`44 passed, 4 skipped` + `0 ESLint errors`) and pushed `mahesh1410/bct_project-backend:dev-1` & `mahesh1410/bct_project-frontend:dev-1` live to Docker Hub (`Finished: SUCCESS`)
 - [x] **CI/CD — GitHub Actions (`.github/workflows/ci.yml`)** — All 4 jobs (`validate-compose`, `backend-tests` with live `mongo:7` service, `frontend-lint` + `next build`, and `docker-build`) passed **`4/4`** on PR #1 (`feature/github-actions` $\rightarrow$ `dev`, `3m 26s`)
-- [ ] **Reverse Proxy (`Nginx`)** — Put `nginx:alpine` in front of `frontend` (`:3000`) and `backend` (`:8000`) on port `80` (`/` $\rightarrow$ Next.js, `/api/` & `/health` $\rightarrow$ FastAPI) so the app works on any IP/domain with zero CORS issues
+- [x] **Reverse Proxy (`Nginx` — `nginx/default.conf` + `docker-compose.yml`)** — Configured `nginx:alpine` on port `80:80` (`:ro` mount), `client_max_body_size 50M;`, routing `/` $\rightarrow$ `frontend:3000` and `/api/` + `/health` $\rightarrow$ `backend:8000` with `NEXT_PUBLIC_API_URL=""` *(live `/health` + login check & PR merge to `dev` next)*
 - [ ] **Cloud Infrastructure (`Terraform` + `Ansible` on AWS)** — Provision VPC, Security Group, EC2 (host Docker Compose + Nginx), and S3 bucket (for uploaded PDFs)
 - [ ] **Monitoring (`Prometheus` + `Grafana`)** — Metrics & dashboards for FastAPI and containers
 - [ ] **Kubernetes + GitOps (`k8s/` + `ArgoCD`)** — Kubernetes manifests (`Deployment`, `Service`, `ConfigMap`, `Secret`) with ArgoCD auto-syncing `dev` & `prod`
@@ -116,7 +116,20 @@ A complete, end-to-end record of everything I built, debugged, and ran from the 
 2. **Issue #9 Fixed (Missing `.env` on GitHub Cloud Runner):**
    - First run failed on `docker compose config -q` (`backend/backend/.env not found`) because `.env` is safely gitignored.
    - **Fix:** Added `cp backend/backend/.env.example backend/backend/.env` before `docker compose` commands in `validate-compose` and `docker-build` (also verifies `.env.example` stays valid!).
-3. **Verified Green PR Check (`4/4` Passed in `3m 26s`):** All 4 jobs passed on Pull Request #1 (`feature/github-actions` $\rightarrow$ `dev`).
+3. **Verified Green PR Check (`4/4` Passed in `3m 26s`):** All 4 jobs passed on Pull Request #1 (`feature/github-actions` $\rightarrow$ `dev`) and merged into `dev`.
+
+### Phase H: Nginx Reverse Proxy (`nginx/default.conf` on `feature/nginx-proxy`)
+1. **Created `nginx/default.conf`:**
+   - Set `listen 80;` and `client_max_body_size 50M;` (matching backend `MAX_UPLOAD_MB=50` so Nginx doesn't reject PDF uploads above its 1 MB default).
+   - Routed `/api/` and `/health` $\rightarrow$ `http://backend:8000`, and `/` $\rightarrow$ `http://frontend:3000` with `Host`, `X-Real-IP`, `X-Forwarded-For`, and `X-Forwarded-Proto` proxy headers.
+2. **Wired Nginx Into `docker-compose.yml` & Frontend:**
+   - Set `NEXT_PUBLIC_API_URL: ""` in `docker-compose.yml` (and `ARG NEXT_PUBLIC_API_URL=""` in `frontend/frontend/Dockerfile`). Because `src/lib/api.js` uses `??`, empty string keeps relative `/api/v1/...` paths—working identically on `http://localhost` and future cloud IPs.
+   - Added `nginx` service (`nginx:alpine`, `80:80`, read-only bind mount `./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro`, `depends_on` `backend` healthy + `frontend` started).
+3. **Issues Fixed During Setup:**
+   - **Issue #10 (Nginx directive syntax):** Fixed `client_max_body_size = 50M;` $\rightarrow$ `client_max_body_size 50M;` (Nginx configs do not use `=`).
+   - **Issue #11 (Image/path typo):** Fixed `ngnix:apline` & `./ngnix/...` in `docker-compose.yml` $\rightarrow$ `nginx:alpine` & `./nginx/...`.
+   - **Issue #12 (`Dockerfile` `ARG` space syntax):** `RUN npm run build` failed with exit code 1 due to `ARG NEXT_PUBLIC_API_URL= ""` (space after `=`). Fixed to `ARG NEXT_PUBLIC_API_URL=""`.
+   - **Issue #13 (WSL Reboot `docker.sock` reset on native Jenkins):** Background `pollSCM` failed on `/var/run/docker.sock` permission denied after reboot; documented `sudo usermod -aG docker jenkins && sudo chmod 666 /var/run/docker.sock` (or `sudo systemctl stop jenkins` while working locally).
 
 ---
 
@@ -293,6 +306,8 @@ docker images              # List local Docker images
 - **Native vs. Containerized Jenkins workspace (`docker.sock`):** Check `Running on Jenkins in ...` in console logs—`/var/lib/jenkins/workspace/...` (native WSL Jenkins) works with `-v "${WORKSPACE}/...:/work"`, whereas `/var/jenkins_home/...` (containerized Jenkins) needs `--volumes-from jenkins-local`.
 - **Why `Nginx` Reverse Proxy solves `NEXT_PUBLIC_API_URL` on EC2/Cloud:** In [src/lib/api.js](file:///c:/Users/mahes/Desktop/CODING%20PROJECT/BCT_PROJECT/frontend/frontend/src/lib/api.js#L9), `API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000"`. If built with `NEXT_PUBLIC_API_URL=http://localhost:8000`, browsers visiting a cloud EC2 IP (`http://<EC2-IP>:3000`) would wrongly call their own laptop instead of EC2. Putting **Nginx** on port `80` and building frontend with `NEXT_PUBLIC_API_URL=""` routes `/api/*` $\rightarrow$ `backend:8000` and `/` $\rightarrow$ `frontend:3000` on the same origin (zero CORS, works on any IP/domain).
 - **CI does NOT host your app:** GitHub Actions & Jenkins only inspect/test/build/push images on temporary runners; `docker compose` on your laptop or AWS EC2 (Terraform) actually runs the live website.
+- **Nginx gotchas (`nginx/default.conf`):** Default upload limit is **1 MB** (always raise `client_max_body_size 50M;` for PDF uploads), never put `=` in Nginx directives, end every directive with `;`, and mount config read-only (`:ro`).
+- **Why `NEXT_PUBLIC_API_URL=""` works with `??` in JS:** `"" ?? "http://127.0.0.1:8000"` stays `""` (unlike `||`), letting browser calls hit `/api/v1/...` on the same origin through Nginx with zero CORS issues.
 
 ---
 
@@ -306,8 +321,8 @@ I am containerizing **TradeDoc AI** from scratch to establish a reproducible, pr
 ### Architecture & Services
 - **Frontend (`Next.js 15`, Port `3000`)**: Containerized with `node:20-alpine`, build-layer caching (`package*.json` copied before source), deterministic installs via `npm ci`, `.dockerignore` context filtering, and build-time `ARG`/`ENV` injection for `NEXT_PUBLIC_API_URL`.
 - **Backend (`FastAPI`, Port `8000`)**: Containerized with `python:3.12-slim`, `poppler-utils` OS dependency, `requirements.txt` layer caching (`pip install --no-cache-dir`), `.dockerignore` secret exclusion, runtime `--env-file .env`, and exec-form `uvicorn` startup.
-- **Orchestration (`docker-compose.yml`)**: Multi-container stack (`mongodb` `mongo:7`, `backend` FastAPI, `frontend` Next.js) wired on a `trade-doc-ntw` bridge network with named volumes (`tradedoc_mongo_data`, `tradedoc-backend_data`), `healthcheck`s, and `depends_on` (`condition: service_healthy`).
-- **CI/CD (`Jenkinsfile` & `.github/workflows/ci.yml`)**: Dual CI pipelines—a multibranch Declarative **Jenkins** pipeline (`pollSCM`, masked Docker Hub `credentials()`, parallel `pytest` + `next lint`, branch-protected `docker push` on `dev`/`main`) and a 4-job **GitHub Actions** workflow (`validate-compose`, `backend-tests` with a live `mongo:7` service container, `frontend-lint` + `next build`, and `docker-build`). *(Nginx reverse proxy & Terraform AWS IaC next.)*
+- **Orchestration & Reverse Proxy (`docker-compose.yml` + `nginx/default.conf`)**: 4-container stack (`mongodb` `mongo:7`, `backend` FastAPI, `frontend` Next.js, and `nginx:alpine` on port `80`) wired on a `trade-doc-ntw` bridge network with named volumes (`tradedoc_mongo_data`, `tradedoc-backend_data`), `healthcheck`s, `depends_on` (`condition: service_healthy`), `50M` upload limits, and same-origin routing (`/` $\rightarrow$ Next.js, `/api/` & `/health` $\rightarrow$ FastAPI).
+- **CI/CD (`Jenkinsfile` & `.github/workflows/ci.yml`)**: Dual CI pipelines—a multibranch Declarative **Jenkins** pipeline (`pollSCM`, masked Docker Hub `credentials()`, parallel `pytest` + `next lint`, branch-protected `docker push` on `dev`/`main`) and a 4-job **GitHub Actions** workflow (`validate-compose`, `backend-tests` with a live `mongo:7` service container, `frontend-lint` + `next build`, and `docker-build`). *(Terraform AWS IaC next.)*
 
 ### Quick Start (Docker Compose — From Project Root)
 ```bash
@@ -386,10 +401,10 @@ docker run -d -p 8000:8000 --env-file .env --name trade-doc-backend my-backend_b
 ## 7. Resume Bullet Points & Interview Q&A (DevOps Fresher)
 
 ### Resume Bullets (Honest & Current)
-- Containerized and orchestrated a multi-service **TradeDoc AI** platform (**Next.js 15** with `node:20-alpine`, **FastAPI** with `python:3.12-slim`, and **MongoDB 7**) from scratch using `Dockerfile`s and `docker-compose.yml` with custom bridge networking, persistent named volumes, `healthcheck`s, and `depends_on` (`service_healthy`) startup ordering.
+- Containerized and orchestrated a 4-service **TradeDoc AI** platform (**Next.js 15**, **FastAPI**, **MongoDB 7**, and **Nginx** reverse proxy) from scratch using `Dockerfile`s, `nginx/default.conf` (port `80` same-origin routing + `50M` upload support), and `docker-compose.yml` with custom bridge networking, persistent named volumes, `healthcheck`s, and `depends_on` (`service_healthy`) startup ordering.
 - Built and verified dual CI pipelines: a multibranch Declarative **Jenkins** pipeline (`Jenkinsfile` with `pollSCM`, encrypted `credentials()`, parallel tests, branch-gated Docker Hub pushes) and a 4-job **GitHub Actions** workflow (`.github/workflows/ci.yml` with a live `mongo:7` service container, dependency caching, `needs:` gates, and `4/4` passing PR checks).
-- Implemented Docker layer caching (3.9s–4.0s cached rebuilds), deterministic builds (`npm ci`), `.dockerignore` secret/context filtering, build-time `ARG`/`ENV` injection, and runtime `--env-file` / `environment` overrides without baking credentials into images.
-- Debugged real-world container & CI issues via `docker logs`, `docker compose config`, and CI console logs—resolving OS lockfile drift (`npm install --package-lock-only`), DNS `NXDOMAIN` failures, Docker tag `/` sanitization, and missing gitignored `.env` files in cloud CI runners.
+- Implemented Docker layer caching (3.9s–4.0s cached rebuilds), deterministic builds (`npm ci`), `.dockerignore` secret/context filtering, build-time `ARG`/`ENV` injection (`NEXT_PUBLIC_API_URL=""` behind Nginx), and runtime `--env-file` / `environment` overrides without baking credentials into images.
+- Debugged real-world container, proxy, and CI issues via `docker logs`, `docker compose config`, and CI logs—resolving OS lockfile drift (`npm install --package-lock-only`), DNS `NXDOMAIN` failures, Docker tag `/` sanitization, missing gitignored `.env` files in CI, and Nginx/Dockerfile syntax errors.
 
 ### Unlock Next (Planned Cloud & GitOps)
 - Provisioned AWS infrastructure (**VPC**, **EC2**, **S3**) using **Terraform** to host the containerized **TradeDoc AI** stack and offload uploaded documents to S3.
@@ -411,3 +426,5 @@ docker run -d -p 8000:8000 --env-file .env --name trade-doc-backend my-backend_b
   *A: GitHub Actions `jobs:` run **in parallel** on separate fresh cloud VMs by default (use `needs:` to make one wait), while Jenkins `stages:` run **one after another** unless wrapped in `parallel {}`.*
 - **Q: How did you run MongoDB integration tests in GitHub Actions without risking your Atlas DB or leaking `.env`?**  
   *A: Used `services: mongodb: image: mongo:7` with a `mongosh` healthcheck to spin up an isolated test DB on `localhost:27017`, and copied `.env.example` $\rightarrow$ `.env` during Compose checks.*
+- **Q: Why put Nginx in front of Next.js and FastAPI, and why set `NEXT_PUBLIC_API_URL=""`?**  
+  *A: Nginx acts as a single port-`80` entry point routing `/` to `frontend:3000` and `/api/` + `/health` to `backend:8000` (with `client_max_body_size 50M;` for PDFs). Setting `NEXT_PUBLIC_API_URL=""` makes browser requests use relative `/api/v1/...` paths on the same origin—eliminating CORS issues and working across `localhost` and cloud EC2 IPs without rebuilding.*
