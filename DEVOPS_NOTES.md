@@ -23,7 +23,7 @@ A complete, end-to-end record of everything I built, debugged, and ran from the 
 - [x] **Git & GitHub Setup (`maheshsahu1410/Trade-DOC`)** — Initialized Git (`main` + `dev`), configured `.gitignore` & PAT auth in WSL, pushed both branches, and enabled `main` branch protection (PR required)
 - [x] **CI/CD — Jenkins (`Jenkinsfile`)** — Multi-branch `TradeDoc-CI` pipeline passed on `feature/ci-pipeline` (`Checkout`, `Build Docker Images`, parallel `pytest` 44 passed / 4 skipped + `next lint` 0 errors, `when` branch gate skipped `Push` cleanly, `post` `docker logout`)
 - [x] **Jenkins Stage 4 Test (`dev`)** — Merged `feature/ci-pipeline` $\rightarrow$ `dev`; all 4 stages passed (`44 passed, 4 skipped` + `0 ESLint errors`) and pushed `mahesh1410/bct_project-backend:dev-1` & `mahesh1410/bct_project-frontend:dev-1` live to Docker Hub (`Finished: SUCCESS`)
-- [x] **CI/CD — GitHub Actions (`.github/workflows/ci.yml`)** — All 4 jobs (`validate-compose`, `backend-tests` with live `mongo:7` service, `frontend-lint` + `next build`, and `docker-build`) passed **`4/4`** on PR #1 (`feature/github-actions` $\rightarrow$ `dev`, `3m 26s`)
+- [x] **CI/CD — GitHub Actions (`.github/workflows/ci.yml`)** — All 4 jobs (`validate-compose`, `backend-tests` with live `mongo:7` service, `frontend-lint` + `next build`, and `docker-build`) passed **`4/4`** on PRs and pushed **`mahesh1410/bct_project-backend:dev`** & **`bct_project-frontend:dev`** to Docker Hub via `docker/login-action@v3` + `COMPOSE_PROJECT_NAME=bct_project`
 - [x] **Reverse Proxy (`Nginx` — `nginx/default.conf` + `docker-compose.yml`)** — Configured `nginx:alpine` on port `80:80` (`:ro` mount), `client_max_body_size 50M;`, routing `/` $\rightarrow$ `frontend:3000` and `/api/` + `/health` $\rightarrow$ `backend:8000` with `NEXT_PUBLIC_API_URL=""` *(live `/health` + login check & PR merge to `dev` next)*
 - [ ] **Cloud Infrastructure (`Terraform` + `Ansible` on AWS)** — Provision VPC, Security Group, EC2 (host Docker Compose + Nginx), and S3 bucket (for uploaded PDFs)
 - [ ] **Monitoring (`Prometheus` + `Grafana`)** — Metrics & dashboards for FastAPI and containers
@@ -117,6 +117,7 @@ A complete, end-to-end record of everything I built, debugged, and ran from the 
    - First run failed on `docker compose config -q` (`backend/backend/.env not found`) because `.env` is safely gitignored.
    - **Fix:** Added `cp backend/backend/.env.example backend/backend/.env` before `docker compose` commands in `validate-compose` and `docker-build` (also verifies `.env.example` stays valid!).
 3. **Verified Green PR Check (`4/4` Passed in `3m 26s`):** All 4 jobs passed on Pull Request #1 (`feature/github-actions` $\rightarrow$ `dev`) and merged into `dev`.
+4. **Added Cloud Docker Hub Push (`docker/login-action@v3`):** Configured `DOCKERHUB_USERNAME` & `DOCKERHUB_TOKEN` repository secrets, pinned `COMPOSE_PROJECT_NAME: bct_project` for consistent image names, gated `docker tag` + `docker push` behind `if: github.event_name == 'push' && (dev || main)`, and verified live `:dev` images pushed to Docker Hub (`mahesh1410/bct_project-backend:dev` & `bct_project-frontend:dev`).
 
 ### Phase H: Nginx Reverse Proxy (`nginx/default.conf` on `feature/nginx-proxy`)
 1. **Created `nginx/default.conf`:**

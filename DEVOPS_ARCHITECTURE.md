@@ -94,7 +94,7 @@ We implemented **both** industry-standard CI tools so you get hands-on mastery o
 | **Trigger** | Instant on `push` & `pull_request` (`dev`, `main`) | `pollSCM('H/5 * * * *')` (or GitHub Webhook on EC2) |
 | **Parallelism** | `validate-compose`, `backend-tests`, `frontend-lint` run in parallel; `docker-build` waits via `needs:` | `parallel { Backend Unit Tests, Frontend Lint }` inside Stage 3 |
 | **Database Testing** | Spins up an isolated **`mongo:7` service container** on `localhost:27017` to run all 10 `pytest` suites | Runs unit tests (`--ignore` integration test) inside built container + publishes JUnit XML |
-| **Secrets & Registry** | Copies `.env.example` $\rightarrow$ `.env` for safe Compose checks | Uses Jenkins Credentials (`dockerhub-creds`), pushes `bct_project-backend/frontend` to **Docker Hub** only on `main`/`dev`, and runs `docker logout` in `post` |
+| **Secrets & Registry** | Copies `.env.example` $\rightarrow$ `.env`, uses `DOCKERHUB_USERNAME`/`TOKEN` secrets + `docker/login-action@v3` to push `:dev`/`:main` on merge | Uses Jenkins Credentials (`dockerhub-creds`), pushes `:dev-N`/`:main-N` to **Docker Hub** only on `main`/`dev`, and runs `docker logout` in `post` |
 
 ---
 
