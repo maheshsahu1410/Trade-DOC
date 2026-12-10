@@ -21,7 +21,7 @@ pipeline{
         stage('2. Build Docker Images'){
             steps{
                 sh 'docker build -t ${BACKEND_IMAGE}:${IMAGE_TAG} ./backend/backend'
-                sh 'docker build --build-arg NEXT_PUBLIC_API_URL=http://localhost:8000 -t ${FRONTEND_IMAGE}:${IMAGE_TAG} ./frontend/frontend'
+                sh 'docker build --build-arg NEXT_PUBLIC_API_URL="" -t ${FRONTEND_IMAGE}:${IMAGE_TAG} ./frontend/frontend'
             }
         }
         stage('3 Run Tests'){
